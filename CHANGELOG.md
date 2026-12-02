@@ -2,6 +2,11 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-02
+
+### Added
+- `--junit FILE` writes a JUnit XML report with one test per block, and the Action has a matching `junit` input
+
 ## [0.3.0] - 2026-11-22
 
 ### Added

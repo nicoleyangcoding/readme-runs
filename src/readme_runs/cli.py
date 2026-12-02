@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import __version__, junit
 from .parser import Block, parse
 from .runner import DEFAULT_IMAGE, DockerRunner, LocalRunner, RunnerError
 
@@ -56,6 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="report from block N on; earlier blocks still run, quietly, for setup",
     )
+    parser.add_argument("--junit", metavar="FILE", help="also write a JUnit XML report to FILE")
     parser.add_argument("--list", action="store_true", help="show the blocks that would run, then exit")
     parser.add_argument("-v", "--verbose", action="store_true", help="print every block's output")
     parser.add_argument("--version", action="version", version=f"readme-runs {__version__}")
@@ -109,6 +110,17 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"Running {len(doc.blocks)} block(s) from {path.name} {where}\n")
 
+    results: list[junit.Result] = []
+
+    def finish(code: int) -> int:
+        if args.junit:
+            try:
+                junit.write(Path(args.junit), path.name, results)
+            except OSError as exc:
+                print(f"readme-runs: couldn't write {args.junit}: {exc.strerror}", file=sys.stderr)
+                return 2
+        return code
+
     try:
         runner.start()
         for block in doc.blocks:
@@ -118,7 +130,16 @@ def main(argv: list[str] | None = None) -> int:
                 passed = outcome.code != 0 and not outcome.timed_out
             else:
                 passed = outcome.code == 0
+            if outcome.timed_out:
+                reason = f"timed out after {args.timeout:g}s"
+            elif passed:
+                reason = None
+            elif outcome.code == 0:
+                reason = "expected it to fail, but it exited 0"
+            else:
+                reason = f"exit code {outcome.code}"
             if not setup or not passed:
+                results.append((block, outcome, reason))
                 status = "ok" if passed else "FAIL"
                 where = f"{block.index:>2}. line {block.line:<5}"
                 note = ", failed as expected" if passed and block.expect_fail else ""
@@ -128,12 +149,6 @@ def main(argv: list[str] | None = None) -> int:
             if not passed:
                 if setup:
                     print(f"\nSetup block {block.index} ran before --from {args.start} and failed.")
-                if outcome.timed_out:
-                    reason = f"timed out after {args.timeout:g}s"
-                elif outcome.code == 0:
-                    reason = "expected it to fail, but it exited 0"
-                else:
-                    reason = f"exit code {outcome.code}"
                 print(f"\nBlock {block.index} (line {block.line}) failed: {reason}")
                 if outcome.output.strip() and not args.verbose:
                     print(_tail(outcome.output))
@@ -144,7 +159,9 @@ def main(argv: list[str] | None = None) -> int:
                         "(--image, or <!-- readme-runs: image=IMAGE --> in the README), "
                         "or install it in an earlier README step."
                     )
-                return 1
+                later = doc.blocks[max(block.index, args.start - 1) :]
+                results.extend((rest, None, None) for rest in later)
+                return finish(1)
     except RunnerError as exc:
         print(f"readme-runs: {exc}", file=sys.stderr)
         return 2
@@ -155,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
         runner.stop()
 
     print(f"\nAll {checked} block(s) passed.")
-    return 0
+    return finish(0)
 
 
 if __name__ == "__main__":

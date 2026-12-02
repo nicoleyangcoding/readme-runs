@@ -64,6 +64,7 @@ Use `env` for values a newcomer would have in their shell but the README doesn't
 | `--image IMAGE` | Docker image to start from. Default `ubuntu:24.04`, or the README's `image=` comment. |
 | `--list` | Show which blocks would run, without running anything. |
 | `--from N` | Start reporting at block `N` (numbers as in `--list`). Earlier blocks still run first, quietly, so the setup they do is in place. |
+| `--junit FILE` | Also write a JUnit XML report to `FILE`, one test per block, for CI dashboards and test reporters. |
 | `-v`, `--verbose` | Print each block's output, not just the failing one. |
 | `--timeout SEC` | Time limit per block (default 300). |
 | `--no-network` | Run without network access. |
@@ -83,6 +84,7 @@ jobs:
       - uses: nicoleyangcoding/readme-runs@v0
         with:
           image: python:3.12-slim   # optional
+          junit: readme-runs.xml    # optional, for a test reporter step
 ```
 
 GitHub's Ubuntu runners include Docker, so no setup is needed.

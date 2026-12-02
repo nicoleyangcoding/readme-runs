@@ -15,6 +15,9 @@ inputs:
   timeout:
     description: Time limit per block, in seconds.
     default: "300"
+  junit:
+    description: Also write a JUnit XML report to this path, for test reporter actions.
+    default: ""
 
 runs:
   using: composite
@@ -33,7 +36,9 @@ runs:
         INPUT_FILE: ${{ inputs.file }}
         INPUT_IMAGE: ${{ inputs.image }}
         INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_JUNIT: ${{ inputs.junit }}
       run: |
         args=("$INPUT_FILE" --timeout "$INPUT_TIMEOUT")
         [ -n "$INPUT_IMAGE" ] && args+=(--image "$INPUT_IMAGE")
+        [ -n "$INPUT_JUNIT" ] && args+=(--junit "$INPUT_JUNIT")
         readme-runs "${args[@]}"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -184,3 +185,50 @@ def test_from_out_of_range(tmp_path, capsys):
     assert main([str(readme), "--local", "--from", "4"]) == 2
     assert "has blocks 1-3" in capsys.readouterr().err
     assert main([str(readme), "--local", "--from", "0"]) == 2
+
+
+def read_junit(path: Path):
+    suite = ET.parse(path).getroot().find("testsuite")
+    return suite, suite.findall("testcase")
+
+
+def test_junit_report(tmp_path, capsys):
+    readme = write(
+        tmp_path,
+        "```bash\nprintf '\\033[32mgreen\\033[0m\\n'\n```\n\n"
+        "```bash\necho boom; exit 3\n```\n\n```bash\necho never\n```\n",
+    )
+    report = tmp_path / "out" / "junit.xml"
+    report.parent.mkdir()
+    assert main([str(readme), "--local", "--junit", str(report)]) == 1
+    suite, cases = read_junit(report)
+    assert suite.get("name") == "README.md"
+    assert (suite.get("tests"), suite.get("failures"), suite.get("skipped")) == ("3", "1", "1")
+    assert cases[0].get("name") == "1. line 1: printf '\\033[32mgreen\\033[0m\\n'"
+    assert cases[0].find("system-out").text == "green\n"
+    failure = cases[1].find("failure")
+    assert failure.get("message") == "exit code 3" and "boom" in failure.text
+    assert cases[2].find("skipped") is not None
+
+
+def test_junit_with_from_leaves_out_setup_blocks(tmp_path, capsys):
+    readme = write(tmp_path, "```bash\necho setup\n```\n\n```bash\necho checked\n```\n")
+    report = tmp_path / "junit.xml"
+    assert main([str(readme), "--local", "--from", "2", "--junit", str(report)]) == 0
+    suite, cases = read_junit(report)
+    assert suite.get("failures") == "0" and [c.get("name") for c in cases] == ["2. line 5: echo checked"]
+
+
+def test_junit_failing_setup_block(tmp_path, capsys):
+    readme = write(tmp_path, "```bash\nfalse\n```\n\n```bash\necho a\n```\n\n```bash\necho b\n```\n")
+    report = tmp_path / "junit.xml"
+    assert main([str(readme), "--local", "--from", "3", "--junit", str(report)]) == 1
+    _, cases = read_junit(report)
+    assert cases[0].find("failure") is not None and cases[0].get("name").startswith("1. ")
+    assert [c.get("name")[:2] for c in cases[1:]] == ["3."]
+
+
+def test_junit_unwritable_path(tmp_path, capsys):
+    readme = write(tmp_path, "```bash\ntrue\n```\n")
+    assert main([str(readme), "--local", "--junit", str(tmp_path / "missing" / "junit.xml")]) == 2
+    assert "couldn't write" in capsys.readouterr().err

@@ -10,7 +10,7 @@ Small, focused releases. Suggestions are welcome in [issues](https://github.com/
 ## 0.3
 - [x] `<!-- readme-runs: env NAME=value -->` to set variables without changing the README
 - [ ] Run several Markdown files in one go (`readme-runs docs/*.md`)
-- [ ] JUnit XML report for CI dashboards
+- [x] JUnit XML report for CI dashboards
 
 ## Later
 - [ ] Podman support
