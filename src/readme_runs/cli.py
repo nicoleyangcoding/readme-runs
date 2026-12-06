@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, junit
-from .parser import Block, parse
+from .parser import Block, Document, parse
 from .runner import DEFAULT_IMAGE, DockerRunner, LocalRunner, RunnerError
 
 TAIL_LINES = 40
@@ -34,12 +34,15 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  readme-runs\n"
             "  readme-runs docs/INSTALL.md --image python:3.12\n"
+            "  readme-runs README.md docs/*.md\n"
             "  readme-runs --from 4\n"
             "  readme-runs --list"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("file", nargs="?", default="README.md", help="Markdown file (default: README.md)")
+    parser.add_argument(
+        "files", nargs="*", metavar="FILE", help="Markdown files, each run on its own (default: README.md)"
+    )
     parser.add_argument("--image", help=f"Docker image to run in (default: {DEFAULT_IMAGE})")
     parser.add_argument(
         "--local", action="store_true", help="run on this machine in a temp copy, without Docker"
@@ -74,29 +77,10 @@ def _print_list(blocks: list[Block], skipped: list[int], env: dict[str, str], na
     print(f"{len(blocks)} block(s) would run from {name}.")
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    path = Path(args.file)
-    try:
-        doc = parse(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        print(f"readme-runs: {path} not found", file=sys.stderr)
-        return 2
-
-    if args.list:
-        _print_list(doc.blocks, doc.skipped, doc.env, path.name)
-        return 0
-    if not doc.blocks:
-        print(f"No bash, sh or console code blocks found in {path}.")
-        return 0
-    if not 1 <= args.start <= len(doc.blocks):
-        print(
-            f"readme-runs: --from {args.start} is out of range; {path.name} has blocks 1-{len(doc.blocks)}",
-            file=sys.stderr,
-        )
-        return 2
+def _run_file(
+    path: Path, name: str, doc: Document, args: argparse.Namespace, results: list[junit.Result]
+) -> int:
     checked = len(doc.blocks) - args.start + 1
-
     image = args.image or doc.image or DEFAULT_IMAGE
     source = path.resolve().parent
     if args.local:
@@ -106,20 +90,9 @@ def main(argv: list[str] | None = None) -> int:
         runner = DockerRunner(source, image, network=not args.no_network, env=doc.env)
         where = f"in {image}"
     if args.start > 1:
-        print(f"Running {checked} block(s) from {path.name} {where}, after {args.start - 1} setup block(s)\n")
+        print(f"Running {checked} block(s) from {name} {where}, after {args.start - 1} setup block(s)\n")
     else:
-        print(f"Running {len(doc.blocks)} block(s) from {path.name} {where}\n")
-
-    results: list[junit.Result] = []
-
-    def finish(code: int) -> int:
-        if args.junit:
-            try:
-                junit.write(Path(args.junit), path.name, results)
-            except OSError as exc:
-                print(f"readme-runs: couldn't write {args.junit}: {exc.strerror}", file=sys.stderr)
-                return 2
-        return code
+        print(f"Running {len(doc.blocks)} block(s) from {name} {where}\n")
 
     try:
         runner.start()
@@ -161,18 +134,82 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 later = doc.blocks[max(block.index, args.start - 1) :]
                 results.extend((rest, None, None) for rest in later)
-                return finish(1)
+                return 1
+    finally:
+        runner.stop()
+
+    print(f"\nAll {checked} block(s) passed.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    paths = [Path(f) for f in args.files or ["README.md"]]
+    if args.start != 1 and len(paths) > 1:
+        print("readme-runs: --from works with one file at a time", file=sys.stderr)
+        return 2
+
+    docs: list[tuple[Path, Document]] = []
+    for path in paths:
+        try:
+            docs.append((path, parse(path.read_text(encoding="utf-8"))))
+        except FileNotFoundError:
+            print(f"readme-runs: {path} not found", file=sys.stderr)
+            return 2
+
+    # Two files can share a name (docs/README.md and README.md), so use the full path once there are several.
+    def suite_name(path: Path) -> str:
+        return path.name if len(paths) == 1 else str(path)
+
+    if args.list:
+        for n, (path, doc) in enumerate(docs):
+            if len(docs) > 1:
+                if n:
+                    print()
+                print(path)
+            _print_list(doc.blocks, doc.skipped, doc.env, path.name)
+        return 0
+
+    suites: list[tuple[str, list[junit.Result]]] = []
+    failed: list[Path] = []
+    code = 0
+    try:
+        for n, (path, doc) in enumerate(docs):
+            if n:
+                print()
+            if not doc.blocks:
+                print(f"No bash, sh or console code blocks found in {path}.")
+                continue
+            if not 1 <= args.start <= len(doc.blocks):
+                print(
+                    f"readme-runs: --from {args.start} is out of range; "
+                    f"{path.name} has blocks 1-{len(doc.blocks)}",
+                    file=sys.stderr,
+                )
+                return 2
+            results: list[junit.Result] = []
+            suites.append((suite_name(path), results))
+            if _run_file(path, suite_name(path), doc, args, results):
+                failed.append(path)
+                code = 1
     except RunnerError as exc:
         print(f"readme-runs: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print("\nStopped.", file=sys.stderr)
         return 130
-    finally:
-        runner.stop()
 
-    print(f"\nAll {checked} block(s) passed.")
-    return finish(0)
+    if len(docs) > 1:
+        print(f"\n{len(docs) - len(failed)} of {len(docs)} file(s) passed.")
+        if failed:
+            print(f"Failed: {', '.join(map(str, failed))}")
+    if args.junit:
+        try:
+            junit.write(Path(args.junit), suites)
+        except OSError as exc:
+            print(f"readme-runs: couldn't write {args.junit}: {exc.strerror}", file=sys.stderr)
+            return 2
+    return code
 
 
 if __name__ == "__main__":

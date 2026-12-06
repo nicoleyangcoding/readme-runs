@@ -232,3 +232,58 @@ def test_junit_unwritable_path(tmp_path, capsys):
     readme = write(tmp_path, "```bash\ntrue\n```\n")
     assert main([str(readme), "--local", "--junit", str(tmp_path / "missing" / "junit.xml")]) == 2
     assert "couldn't write" in capsys.readouterr().err
+
+
+def test_several_files_each_run_fresh(tmp_path, capsys):
+    first = write(tmp_path, "```bash\necho one > state.txt\n```\n")
+    second = write(tmp_path, "```bash\ntest ! -f state.txt\n```\n", name="INSTALL.md")
+    assert main([str(first), str(second), "--local"]) == 0
+    out = capsys.readouterr().out
+    assert f"from {first} locally" in out and f"from {second} locally" in out
+    assert "2 of 2 file(s) passed." in out
+
+
+def test_several_files_keep_going_after_a_failure(tmp_path, capsys):
+    first = write(tmp_path, "```bash\nfalse\n```\n")
+    second = write(tmp_path, "```bash\necho two\n```\n", name="INSTALL.md")
+    assert main([str(first), str(second), "--local"]) == 1
+    out = capsys.readouterr().out
+    assert "Block 1 (line 1) failed" in out and "echo two" in out
+    assert "1 of 2 file(s) passed." in out and f"Failed: {first}" in out
+
+
+def test_several_files_missing_one_runs_nothing(tmp_path, capsys):
+    first = write(tmp_path, "```bash\necho ran\n```\n")
+    assert main([str(first), str(tmp_path / "nope.md"), "--local"]) == 2
+    captured = capsys.readouterr()
+    assert "nope.md not found" in captured.err and "Running" not in captured.out
+
+
+def test_several_files_list(tmp_path, capsys):
+    first = write(tmp_path, THREE)
+    second = write(tmp_path, "# Nothing\n", name="INSTALL.md")
+    assert main([str(first), str(second), "--list"]) == 0
+    out = capsys.readouterr().out
+    assert f"{first}\n" in out and "3 block(s) would run from README.md." in out
+    assert f"{second}\n" in out and "0 block(s) would run from INSTALL.md." in out
+
+
+def test_from_needs_a_single_file(tmp_path, capsys):
+    first = write(tmp_path, THREE)
+    second = write(tmp_path, THREE, name="INSTALL.md")
+    assert main([str(first), str(second), "--local", "--from", "2"]) == 2
+    assert "--from works with one file at a time" in capsys.readouterr().err
+
+
+def test_junit_one_suite_per_file(tmp_path, capsys):
+    (tmp_path / "docs").mkdir()
+    first = write(tmp_path, "```bash\necho a\n```\n")
+    second = write(tmp_path, "```bash\nexit 4\n```\n", name="docs/README.md")
+    empty = write(tmp_path, "# Nothing\n", name="docs/EMPTY.md")
+    report = tmp_path / "junit.xml"
+    assert main([str(first), str(second), str(empty), "--local", "--junit", str(report)]) == 1
+    root = ET.parse(report).getroot()
+    assert (root.get("tests"), root.get("failures")) == ("2", "1")
+    suites = root.findall("testsuite")
+    assert [s.get("name") for s in suites] == [str(first), str(second)]
+    assert suites[1].find("testcase/failure").get("message") == "exit code 4"

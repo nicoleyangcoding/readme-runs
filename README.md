@@ -60,17 +60,17 @@ Use `env` for values a newcomer would have in their shell but the README doesn't
 
 | Option | What it does |
 | --- | --- |
-| `readme-runs [FILE]` | Check `FILE` (default `README.md`). |
+| `readme-runs [FILE ...]` | Check each `FILE` (default `README.md`). Several files, like `README.md docs/*.md`, each run in their own fresh environment, and a failure in one doesn't stop the others. |
 | `--image IMAGE` | Docker image to start from. Default `ubuntu:24.04`, or the README's `image=` comment. |
 | `--list` | Show which blocks would run, without running anything. |
-| `--from N` | Start reporting at block `N` (numbers as in `--list`). Earlier blocks still run first, quietly, so the setup they do is in place. |
-| `--junit FILE` | Also write a JUnit XML report to `FILE`, one test per block, for CI dashboards and test reporters. |
+| `--from N` | Start reporting at block `N` (numbers as in `--list`). Earlier blocks still run first, quietly, so the setup they do is in place. One file at a time. |
+| `--junit FILE` | Also write a JUnit XML report to `FILE`, one test per block and one suite per file, for CI dashboards and test reporters. |
 | `-v`, `--verbose` | Print each block's output, not just the failing one. |
 | `--timeout SEC` | Time limit per block (default 300). |
 | `--no-network` | Run without network access. |
 | `--local` | Run on this machine in a temporary copy, without Docker. Not isolated: only use it on READMEs you trust, or on CI machines that are thrown away anyway. |
 
-Exit status is `0` when every block passes, `1` when one fails, and `2` when readme-runs itself couldn't run (no Docker, a bad image, a missing file).
+Exit status is `0` when every block passes, `1` when one fails (in any file), and `2` when readme-runs itself couldn't run (no Docker, a bad image, a missing file).
 
 ## Use it in GitHub Actions
 

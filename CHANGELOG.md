@@ -2,6 +2,11 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-06
+
+### Added
+- Check several Markdown files in one go (`readme-runs README.md docs/*.md`). Each file runs in its own fresh environment, the run carries on past a failing file, and `--junit` writes one test suite per file
+
 ## [0.4.0] - 2026-12-02
 
 ### Added
