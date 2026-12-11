@@ -5,7 +5,7 @@ Small, focused releases. Suggestions are welcome in [issues](https://github.com/
 ## 0.2
 - [x] `<!-- readme-runs: expect-fail -->` for blocks that are supposed to fail
 - [x] `--from N` to start at a given block (with earlier blocks still run silently for setup)
-- [ ] Check `console` output lines against real output (opt-in)
+- [x] Check `console` output lines against real output (opt-in)
 
 ## 0.3
 - [x] `<!-- readme-runs: env NAME=value -->` to set variables without changing the README

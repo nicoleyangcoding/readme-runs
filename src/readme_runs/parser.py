@@ -12,6 +12,7 @@ _FENCE = re.compile(r"^( {0,3})(`{3,}|~{3,})\s*([^`\s]*)[^`]*$")
 _DIRECTIVE = re.compile(r"<!--\s*readme-runs:\s*(.*?)\s*-->", re.IGNORECASE)
 _PROMPT = re.compile(r"^\s*\$ ")
 _ENV = re.compile(r"env\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)", re.IGNORECASE)
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,16 @@ class Block:
     lang: str
     script: str
     expect_fail: bool = False
+    output: tuple[str, ...] = ()  # transcript lines shown after the commands, blank ones dropped
+    check_output: bool = False
+
+    def missing_output(self, actual: str) -> str | None:
+        """The first transcript line that isn't in the real output, in order. Extra real lines are fine."""
+        lines = iter(ANSI.sub("", ln).rstrip() for ln in actual.splitlines())
+        for expected in self.output:
+            if not any(line == expected for line in lines):
+                return expected
+        return None
 
     @property
     def summary(self) -> str:
@@ -46,9 +57,10 @@ def _unquote(value: str) -> str:
     return value
 
 
-def _session_commands(body: list[str]) -> str:
-    """Keep only '$ command' lines (and their backslash continuations) from a terminal transcript."""
+def _session(body: list[str]) -> tuple[str, tuple[str, ...]]:
+    """Split a terminal transcript into its '$ command' lines (with continuations) and its output lines."""
     commands: list[str] = []
+    output: list[str] = []
     continuing = False
     for line in body:
         if _PROMPT.match(line):
@@ -58,7 +70,9 @@ def _session_commands(body: list[str]) -> str:
         elif continuing:
             commands.append(line)
             continuing = line.rstrip().endswith("\\")
-    return "\n".join(commands)
+        elif line.strip():
+            output.append(line.rstrip())
+    return "\n".join(commands), tuple(output)
 
 
 def parse(markdown: str) -> Document:
@@ -106,7 +120,7 @@ def parse(markdown: str) -> Document:
             continue
 
         prompt_style = lang in SESSION_LANGS or any(_PROMPT.match(b) for b in body)
-        script = _session_commands(body) if prompt_style else "\n".join(body)
+        script, output = _session(body) if prompt_style else ("\n".join(body), ())
         if not script.strip():
             continue
         doc.blocks.append(
@@ -116,6 +130,8 @@ def parse(markdown: str) -> Document:
                 lang,
                 script.strip("\n") + "\n",
                 expect_fail="expect-fail" in directives,
+                output=output,
+                check_output="check-output" in directives,
             )
         )
     return doc

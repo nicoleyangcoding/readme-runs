@@ -287,3 +287,45 @@ def test_junit_one_suite_per_file(tmp_path, capsys):
     suites = root.findall("testsuite")
     assert [s.get("name") for s in suites] == [str(first), str(second)]
     assert suites[1].find("testcase/failure").get("message") == "exit code 4"
+
+
+CHECKED = """<!-- readme-runs: check-output -->
+```console
+$ printf 'Hello\\nwarning: noisy\\nDone\\n'
+Hello
+Done
+```
+"""
+
+
+def test_check_output_passes_when_lines_appear(tmp_path, capsys):
+    readme = write(tmp_path, CHECKED)
+    assert main([str(readme), "--local"]) == 0
+    assert "All 1 block(s) passed." in capsys.readouterr().out
+
+
+def test_check_output_fails_on_a_missing_line(tmp_path, capsys):
+    readme = write(tmp_path, CHECKED.replace("Done\n```", "Finished\n```"))
+    assert main([str(readme), "--local"]) == 1
+    assert "output has no line matching 'Finished'" in capsys.readouterr().out
+
+
+def test_output_is_ignored_unless_asked(tmp_path, capsys):
+    readme = write(tmp_path, "```console\n$ echo real\nshown in the docs\n```\n")
+    assert main([str(readme), "--local"]) == 0
+    assert main([str(readme), "--local", "--check-output"]) == 1
+    assert "no line matching 'shown in the docs'" in capsys.readouterr().out
+
+
+def test_list_marks_checked_blocks(tmp_path, capsys):
+    readme = write(tmp_path, CHECKED)
+    assert main([str(readme), "--list"]) == 0
+    assert "(output checked)" in capsys.readouterr().out
+
+
+def test_junit_reports_output_mismatch(tmp_path):
+    readme = write(tmp_path, CHECKED.replace("Done\n```", "Finished\n```"))
+    report = tmp_path / "report.xml"
+    assert main([str(readme), "--local", "--junit", str(report)]) == 1
+    failure = ET.parse(report).getroot().find("testsuite/testcase/failure")
+    assert failure is not None and "Finished" in failure.get("message")

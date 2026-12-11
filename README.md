@@ -30,7 +30,7 @@ readme-runs
 ## What runs
 
 - Code blocks tagged `bash`, `sh` or `shell` run as scripts.
-- In `console` blocks (terminal transcripts), only lines starting with `$ ` run. The output lines are ignored.
+- In `console` blocks (terminal transcripts), only lines starting with `$ ` run. The output lines are ignored unless you ask for them to be checked.
 - Blocks run in order in **one shell session**. A `cd`, an activated virtualenv or an `export` carries over to later blocks, like in a real terminal.
 - Each block stops at its first failing command (`set -e`, plus `pipefail` in bash).
 - Commands get no keyboard input, so a prompt fails the step instead of hanging. Add `-y` or similar flags in your README.
@@ -50,9 +50,13 @@ Put HTML comments in your README. They are invisible when rendered.
 <!-- readme-runs: expect-fail -->         the next code block should fail
 
 <!-- readme-runs: env API_URL=http://localhost:8000 -->   set a variable for every block
+
+<!-- readme-runs: check-output -->        check the next console block's output lines
 ```
 
 Skip blocks that deploy, need secrets, or only make sense on a real machine. Use `expect-fail` for blocks that show an error on purpose, like a command run before setup is done. The block passes only if it exits with an error, and the run carries on after it.
+
+Use `check-output` on a `console` block when its output matters. Each output line in the transcript must show up in the real output, in the same order. Extra lines in the real output are fine, so you only need to show the lines a reader should look for. Trailing spaces, blank lines and terminal colors are ignored. To check every console block, pass `--check-output`.
 
 Use `env` for values a newcomer would have in their shell but the README doesn't set, like a fake API key for a demo. Add one comment per variable. The value is used as written, commas included, and one pair of surrounding quotes is removed. Don't put real secrets in a README.
 
@@ -64,6 +68,7 @@ Use `env` for values a newcomer would have in their shell but the README doesn't
 | `--image IMAGE` | Docker image to start from. Default `ubuntu:24.04`, or the README's `image=` comment. |
 | `--list` | Show which blocks would run, without running anything. |
 | `--from N` | Start reporting at block `N` (numbers as in `--list`). Earlier blocks still run first, quietly, so the setup they do is in place. One file at a time. |
+| `--check-output` | Check the output lines of every `console` block, not just the ones marked `check-output`. |
 | `--junit FILE` | Also write a JUnit XML report to `FILE`, one test per block and one suite per file, for CI dashboards and test reporters. |
 | `-v`, `--verbose` | Print each block's output, not just the failing one. |
 | `--timeout SEC` | Time limit per block (default 300). |

@@ -59,6 +59,11 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="report from block N on; earlier blocks still run, quietly, for setup",
     )
+    parser.add_argument(
+        "--check-output",
+        action="store_true",
+        help="check every console block's output lines, not just ones marked check-output",
+    )
     parser.add_argument("--junit", metavar="FILE", help="also write a JUnit XML report to FILE")
     parser.add_argument("--list", action="store_true", help="show the blocks that would run, then exit")
     parser.add_argument("-v", "--verbose", action="store_true", help="print every block's output")
@@ -66,11 +71,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _print_list(blocks: list[Block], skipped: list[int], env: dict[str, str], name: str) -> None:
+def _checks_output(block: Block, args: argparse.Namespace) -> bool:
+    return bool(block.output) and (block.check_output or args.check_output)
+
+
+def _print_list(
+    blocks: list[Block], skipped: list[int], env: dict[str, str], name: str, args: argparse.Namespace
+) -> None:
     if env:
         print(f"  env: {', '.join(env)}")
     for block in blocks:
-        note = "  (expected to fail)" if block.expect_fail else ""
+        notes = ["expected to fail"] if block.expect_fail else []
+        if _checks_output(block, args):
+            notes.append("output checked")
+        note = f"  ({', '.join(notes)})" if notes else ""
         print(f"  {block.index:>2}. line {block.line:<5} {block.summary}{note}")
     if skipped:
         print(f"  skipped: line {', '.join(map(str, skipped))}")
@@ -103,8 +117,12 @@ def _run_file(
                 passed = outcome.code != 0 and not outcome.timed_out
             else:
                 passed = outcome.code == 0
+            missing = block.missing_output(outcome.output) if passed and _checks_output(block, args) else None
             if outcome.timed_out:
                 reason = f"timed out after {args.timeout:g}s"
+            elif missing is not None:
+                passed = False
+                reason = f"output has no line matching {missing!r}"
             elif passed:
                 reason = None
             elif outcome.code == 0:
@@ -167,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
                 if n:
                     print()
                 print(path)
-            _print_list(doc.blocks, doc.skipped, doc.env, path.name)
+            _print_list(doc.blocks, doc.skipped, doc.env, path.name, args)
         return 0
 
     suites: list[tuple[str, list[junit.Result]]] = []

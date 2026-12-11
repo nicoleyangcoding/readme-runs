@@ -7,19 +7,18 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Optional
 
-from .parser import Block
+from .parser import ANSI, Block
 from .runner import Outcome
 
 # (block, outcome or None if it never ran, failure reason or None if it passed)
 Result = tuple[Block, Optional[Outcome], Optional[str]]
 
 # XML 1.0 can't hold most control characters, and command output is full of them (colors, progress bars).
-_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _INVALID = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def _clean(text: str) -> str:
-    return _INVALID.sub("", _ANSI.sub("", text))
+    return _INVALID.sub("", ANSI.sub("", text))
 
 
 def _counts(results: list[Result]) -> dict[str, str]:

@@ -2,6 +2,11 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-11
+
+### Added
+- `<!-- readme-runs: check-output -->` checks a `console` block's output lines against what the commands really print, in order, and `--check-output` does it for every console block
+
 ## [0.5.0] - 2026-12-06
 
 ### Added
