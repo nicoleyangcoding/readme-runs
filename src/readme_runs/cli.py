@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import __version__, junit
 from .parser import Block, Document, parse
-from .runner import DEFAULT_IMAGE, DockerRunner, LocalRunner, RunnerError
+from .runner import DEFAULT_IMAGE, ENGINES, ContainerRunner, LocalRunner, RunnerError, find_engine
 
 TAIL_LINES = 40
 
@@ -43,9 +43,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "files", nargs="*", metavar="FILE", help="Markdown files, each run on its own (default: README.md)"
     )
-    parser.add_argument("--image", help=f"Docker image to run in (default: {DEFAULT_IMAGE})")
+    parser.add_argument("--image", help=f"container image to run in (default: {DEFAULT_IMAGE})")
     parser.add_argument(
-        "--local", action="store_true", help="run on this machine in a temp copy, without Docker"
+        "--engine", choices=ENGINES, help="container engine (default: docker if installed, else podman)"
+    )
+    parser.add_argument(
+        "--local", action="store_true", help="run on this machine in a temp copy, without a container"
     )
     parser.add_argument("--no-network", action="store_true", help="run the container without network access")
     parser.add_argument(
@@ -101,7 +104,8 @@ def _run_file(
         runner = LocalRunner(source, doc.env)
         where = "locally (not isolated)"
     else:
-        runner = DockerRunner(source, image, network=not args.no_network, env=doc.env)
+        engine = find_engine(args.engine)
+        runner = ContainerRunner(source, image, network=not args.no_network, env=doc.env, engine=engine)
         where = f"in {image}"
     if args.start > 1:
         print(f"Running {checked} block(s) from {name} {where}, after {args.start - 1} setup block(s)\n")

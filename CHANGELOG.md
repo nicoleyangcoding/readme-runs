@@ -2,6 +2,11 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-16
+
+### Added
+- Podman support. Docker is still used when it's installed, otherwise Podman is, and `--engine` picks one
+
 ## [0.6.0] - 2026-12-11
 
 ### Added

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "readme-runs"
-version = "0.6.0"
+version = "0.7.0"
 description = "Run the shell commands in your README inside a clean container, to prove the setup steps still work."
 readme = "README.md"
 license = "MIT"
@@ -12,7 +12,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Nicole Yang" }]
 requires-python = ">=3.9"
 dependencies = []
-keywords = ["readme", "documentation", "testing", "docker", "ci", "markdown"]
+keywords = ["readme", "documentation", "testing", "docker", "podman", "ci", "markdown"]
 classifiers = [
   "Environment :: Console",
   "Intended Audience :: Developers",

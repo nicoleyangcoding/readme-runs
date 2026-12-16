@@ -13,5 +13,5 @@ Small, focused releases. Suggestions are welcome in [issues](https://github.com/
 - [x] JUnit XML report for CI dashboards
 
 ## Later
-- [ ] Podman support
+- [x] Podman support
 - [ ] Publish to PyPI so `pipx install readme-runs` works

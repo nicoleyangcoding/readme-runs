@@ -8,15 +8,22 @@ from pathlib import Path
 import pytest
 
 from readme_runs.cli import main
+from readme_runs.runner import ENGINES, RunnerError, find_engine
 
 
-def docker_available() -> bool:
-    if not shutil.which("docker"):
+def engine_available(name: str) -> bool:
+    if not shutil.which(name):
         return False
-    return subprocess.run(["docker", "info"], capture_output=True, check=False).returncode == 0
+    return subprocess.run([name, "info"], capture_output=True, check=False).returncode == 0
 
 
-needs_docker = pytest.mark.skipif(not docker_available(), reason="Docker is not available")
+each_engine = pytest.mark.parametrize(
+    "engine",
+    [
+        pytest.param(name, marks=pytest.mark.skipif(not engine_available(name), reason=f"no {name}"))
+        for name in ENGINES
+    ],
+)
 
 STATEFUL = """
 ```bash
@@ -86,26 +93,64 @@ def test_no_blocks(tmp_path, capsys):
     assert "No bash" in capsys.readouterr().out
 
 
-@needs_docker
-def test_docker_end_to_end(tmp_path, capsys):
+@each_engine
+def test_container_end_to_end(engine, tmp_path, capsys):
     readme = write(tmp_path, STATEFUL)
     (tmp_path / "node_modules").mkdir()
     (tmp_path / "node_modules" / "skip.txt").write_text("x")
-    assert main([str(readme), "--image", "alpine:3.20"]) == 0
+    assert main([str(readme), "--engine", engine, "--image", "docker.io/library/alpine:3.20"]) == 0
 
 
-@needs_docker
-def test_docker_missing_command_hint(tmp_path, capsys):
+@each_engine
+def test_container_missing_command_hint(engine, tmp_path, capsys):
     readme = write(tmp_path, "```bash\nnot-a-real-tool --version\n```\n")
-    assert main([str(readme), "--image", "alpine:3.20"]) == 1
+    assert main([str(readme), "--engine", engine, "--image", "docker.io/library/alpine:3.20"]) == 1
     assert "Hint: 'not-a-real-tool' isn't installed" in capsys.readouterr().out
 
 
-@needs_docker
-def test_docker_bad_image(tmp_path, capsys):
+@each_engine
+def test_container_bad_image(engine, tmp_path, capsys):
     readme = write(tmp_path, "```bash\necho hi\n```\n")
-    assert main([str(readme), "--image", "readme-runs/does-not-exist:0"]) == 2
+    assert main([str(readme), "--engine", engine, "--image", "localhost/does-not-exist:0"]) == 2
     assert "Couldn't start image" in capsys.readouterr().err
+
+
+def fake_path(tmp_path, monkeypatch, *names):
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    for name in names:
+        (folder / name).write_text("#!/bin/sh\nexit 1\n")
+        (folder / name).chmod(0o755)
+    monkeypatch.setenv("PATH", str(folder))
+
+
+def test_find_engine_prefers_docker(tmp_path, monkeypatch):
+    fake_path(tmp_path, monkeypatch, "docker", "podman")
+    assert find_engine() == "docker"
+    assert find_engine("podman") == "podman"
+
+
+def test_find_engine_falls_back_to_podman(tmp_path, monkeypatch):
+    fake_path(tmp_path, monkeypatch, "podman")
+    assert find_engine() == "podman"
+    with pytest.raises(RunnerError, match="Docker isn't installed"):
+        find_engine("docker")
+
+
+def test_no_engine_installed(tmp_path, monkeypatch, capsys):
+    readme = write(tmp_path, "```bash\necho hi\n```\n")
+    fake_path(tmp_path, monkeypatch)
+    assert main([str(readme)]) == 2
+    assert "Neither Docker nor Podman" in capsys.readouterr().err
+
+
+def test_engine_not_running(tmp_path, monkeypatch, capsys):
+    readme = write(tmp_path, "```bash\necho hi\n```\n")
+    fake_path(tmp_path, monkeypatch, "docker", "podman")
+    assert main([str(readme)]) == 2
+    assert "Docker is installed but not running" in capsys.readouterr().err
+    assert main([str(readme), "--engine", "podman"]) == 2
+    assert "podman machine start" in capsys.readouterr().err
 
 
 def test_expect_fail_passes_when_block_fails(tmp_path, capsys):
@@ -154,10 +199,10 @@ def test_env_directive_cannot_replace_internal_variables(tmp_path):
     assert main([str(readme), "--local"]) == 0
 
 
-@needs_docker
-def test_docker_env_directive(tmp_path):
+@each_engine
+def test_container_env_directive(engine, tmp_path):
     readme = write(tmp_path, ENV_README)
-    assert main([str(readme), "--image", "alpine:3.20"]) == 0
+    assert main([str(readme), "--engine", engine, "--image", "docker.io/library/alpine:3.20"]) == 0
 
 
 THREE = "```bash\necho one > one.txt\n```\n\n```bash\ncat one.txt\n```\n\n```bash\necho three\n```\n"

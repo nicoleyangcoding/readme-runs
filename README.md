@@ -18,7 +18,7 @@ Block 3 (line 30) failed: exit code 1
 
 ## Quick start
 
-Requires Python 3.9+ and Docker, on macOS or Linux.
+Requires Python 3.9+ and Docker or Podman, on macOS or Linux.
 
 <!-- readme-runs: skip -->
 ```bash
@@ -65,7 +65,8 @@ Use `env` for values a newcomer would have in their shell but the README doesn't
 | Option | What it does |
 | --- | --- |
 | `readme-runs [FILE ...]` | Check each `FILE` (default `README.md`). Several files, like `README.md docs/*.md`, each run in their own fresh environment, and a failure in one doesn't stop the others. |
-| `--image IMAGE` | Docker image to start from. Default `ubuntu:24.04`, or the README's `image=` comment. |
+| `--image IMAGE` | Container image to start from. Default `ubuntu:24.04`, or the README's `image=` comment. |
+| `--engine ENGINE` | `docker` or `podman`. By default, Docker if it's installed, otherwise Podman. |
 | `--list` | Show which blocks would run, without running anything. |
 | `--from N` | Start reporting at block `N` (numbers as in `--list`). Earlier blocks still run first, quietly, so the setup they do is in place. One file at a time. |
 | `--check-output` | Check the output lines of every `console` block, not just the ones marked `check-output`. |
@@ -73,9 +74,11 @@ Use `env` for values a newcomer would have in their shell but the README doesn't
 | `-v`, `--verbose` | Print each block's output, not just the failing one. |
 | `--timeout SEC` | Time limit per block (default 300). |
 | `--no-network` | Run without network access. |
-| `--local` | Run on this machine in a temporary copy, without Docker. Not isolated: only use it on READMEs you trust, or on CI machines that are thrown away anyway. |
+| `--local` | Run on this machine in a temporary copy, without a container. Not isolated: only use it on READMEs you trust, or on CI machines that are thrown away anyway. |
 
-Exit status is `0` when every block passes, `1` when one fails (in any file), and `2` when readme-runs itself couldn't run (no Docker, a bad image, a missing file).
+Exit status is `0` when every block passes, `1` when one fails (in any file), and `2` when readme-runs itself couldn't run (no Docker or Podman, a bad image, a missing file).
+
+Podman may not recognize a short image name that Docker accepts. If it can't find one, use the full name, like `docker.io/library/python:3.12-slim`.
 
 ## Use it in GitHub Actions
 

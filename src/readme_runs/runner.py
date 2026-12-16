@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_IMAGE = "ubuntu:24.04"
+ENGINES = ("docker", "podman")
 # Local environments built on the host would be wrong (or huge) inside a fresh environment.
 SKIP_DIRS = {".venv", "venv", "node_modules", "__pycache__", ".tox", ".mypy_cache", ".pytest_cache"}
 _SKIP_COPY = shutil.ignore_patterns(*SKIP_DIRS)
@@ -57,22 +58,34 @@ class Outcome:
     timed_out: bool = False
 
 
-class DockerRunner:
+def find_engine(engine: str | None = None) -> str:
+    """The engine asked for, or the first one installed."""
+    for name in [engine] if engine else ENGINES:
+        if shutil.which(name):
+            return name
+    if engine:
+        raise RunnerError(f"{engine.title()} isn't installed or isn't on PATH. Install it, or use --local.")
+    raise RunnerError("Neither Docker nor Podman is on PATH. Install one of them, or use --local.")
+
+
+class ContainerRunner:
     def __init__(
         self,
         source: Path,
         image: str = DEFAULT_IMAGE,
         network: bool = True,
         env: dict[str, str] | None = None,
+        engine: str = "docker",
     ):
         self.source, self.image, self.network = source, image, network
+        self.engine = engine
         self.env = block_env(env)
         self.name = f"readme-runs-{uuid.uuid4().hex[:10]}"
         self.shell = "sh"
 
-    def _docker(self, *args: str, input_text: str | None = None, timeout: float | None = None):
+    def _engine(self, *args: str, input_text: str | None = None, timeout: float | None = None):
         return subprocess.run(
-            ["docker", *args],
+            [self.engine, *args],
             input=input_text,
             capture_output=True,
             text=True,
@@ -81,27 +94,31 @@ class DockerRunner:
         )
 
     def start(self) -> None:
-        if not shutil.which("docker"):
-            raise RunnerError("Docker isn't installed or isn't on PATH. Install Docker, or use --local.")
-        if self._docker("version", "--format", "{{.Server.Version}}").returncode != 0:
+        if self.engine == "podman":
+            if self._engine("info").returncode != 0:
+                raise RunnerError(
+                    "Podman isn't working. On a Mac, run 'podman machine start' first, or use --local."
+                )
+        elif self._engine("version", "--format", "{{.Server.Version}}").returncode != 0:
             raise RunnerError("Docker is installed but not running. Start Docker, or use --local.")
-        args = ["run", "-d", "--rm", "--name", self.name]
+        # sleep ignores SIGTERM as PID 1, and Podman's rm -f would wait 10 seconds before killing it.
+        args = ["run", "-d", "--rm", "--stop-signal", "KILL", "--name", self.name]
         args += ["-e", "RR_STATE=/tmp/readme-runs", "-e", "RR_WORK=/work"]
         for name, value in self.env.items():
             args += ["-e", f"{name}={value}"]
         if not self.network:
             args += ["--network", "none"]
-        result = self._docker(*args, "--entrypoint", "sleep", self.image, "infinity", timeout=600)
+        result = self._engine(*args, "--entrypoint", "sleep", self.image, "infinity", timeout=600)
         if result.returncode != 0:
             raise RunnerError(f"Couldn't start image '{self.image}': {result.stderr.strip()}")
-        found = self._docker(
+        found = self._engine(
             "exec", self.name, "sh", "-c", "mkdir -p /tmp/readme-runs /work; command -v bash || true"
         )
         if found.returncode != 0:
             raise RunnerError(f"Couldn't prepare the container: {found.stderr.strip()}")
         self._copy_project()
         self.shell = "bash" if found.stdout.strip() else "sh"
-        self._docker(
+        self._engine(
             "exec", "-i", self.name, "sh", "-c", "cat > /tmp/readme-runs/wrapper.sh", input_text=WRAPPER
         )
 
@@ -112,20 +129,23 @@ class DockerRunner:
                 tar.add(self.source, arcname=".", filter=_tar_filter)
             archive.seek(0)
             result = subprocess.run(
-                ["docker", "cp", "-", f"{self.name}:/work"], stdin=archive, capture_output=True, check=False
+                [self.engine, "cp", "-", f"{self.name}:/work"],
+                stdin=archive,
+                capture_output=True,
+                check=False,
             )
         if result.returncode != 0:
             message = result.stderr.decode("utf-8", "replace").strip()
             raise RunnerError(f"Couldn't copy the project into the container: {message}")
 
     def run(self, script: str, timeout: float) -> Outcome:
-        self._docker(
+        self._engine(
             "exec", "-i", self.name, "sh", "-c", "cat > /tmp/readme-runs/block.sh", input_text=script
         )
         began = time.monotonic()
         try:
             result = subprocess.run(
-                ["docker", "exec", "-w", "/work", self.name, self.shell, "/tmp/readme-runs/wrapper.sh"],
+                [self.engine, "exec", "-w", "/work", self.name, self.shell, "/tmp/readme-runs/wrapper.sh"],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -140,7 +160,7 @@ class DockerRunner:
         return Outcome(result.returncode, result.stdout, time.monotonic() - began)
 
     def stop(self) -> None:
-        self._docker("rm", "-f", self.name)
+        self._engine("rm", "-f", self.name)
 
 
 class LocalRunner:

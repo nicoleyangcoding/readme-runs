@@ -13,10 +13,10 @@ pytest
 ruff check . && ruff format --check .
 ```
 
-Tests that need Docker are skipped automatically when it isn't running.
+Container tests run once with Docker and once with Podman. Each is skipped automatically when that engine isn't running.
 
 ## Guidelines
 
-- No runtime dependencies beyond Python and Docker.
-- Call `docker` with argument lists, never through a shell.
+- No runtime dependencies beyond Python and Docker or Podman.
+- Call `docker` and `podman` with argument lists, never through a shell.
 - Keep the default output to one line per block.
